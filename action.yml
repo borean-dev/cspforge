@@ -1,0 +1,48 @@
+name: CSPForge Content Security Policy Gate
+description: "Audit Content Security Policy and HTTP security headers in CI for XSS and script bypasses."
+branding:
+  icon: shield
+  color: purple
+inputs:
+  headers:
+    description: Path to a file containing HTTP response headers or a raw CSP policy
+    required: false
+    default: headers.txt
+  format:
+    description: Output format (github, markdown, sarif, json, text)
+    required: false
+    default: github
+  fail-on:
+    description: Minimum finding severity that fails the gate (critical, high, medium, low, none)
+    required: false
+    default: high
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: '1.3.13'
+    - shell: bash
+      env:
+        HEADERS_FILE: ${{ inputs.headers }}
+        FORMAT: ${{ inputs.format }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set -eu
+        case "$FORMAT" in
+          github|markdown|sarif|json|text) ;;
+          *) echo "Invalid format" >&2; exit 2 ;;
+        esac
+        case "$FAIL_ON" in
+          critical|high|medium|low|none) ;;
+          *) echo "Invalid fail-on threshold" >&2; exit 2 ;;
+        esac
+        action_path="$GITHUB_ACTION_PATH"
+        workspace="$(realpath -- "$GITHUB_WORKSPACE")"
+        headers="$(realpath -- "$workspace/$HEADERS_FILE")"
+        if [[ "$headers" != "$workspace/"* || ! -f "$headers" ]]; then
+          echo "Expected a headers file inside the workspace" >&2
+          exit 2
+        fi
+        (cd "$action_path" && bun --no-env-file "$action_path/src/cli.ts" check \
+          --format="$FORMAT" --fail-on="$FAIL_ON" -- "$headers")
